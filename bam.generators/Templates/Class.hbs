@@ -18,6 +18,9 @@ namespace {{Namespace}}
 	// connection Name = {{Model.ConnectionName}}
 	[Serializable]
 	[Bam.Data.Table("{{Model.Name}}", "{{Schema.Name}}")]
+{{#each Indexes}}
+	[Bam.Data.Index({{{Arguments}}})]
+{{/each}}
 	public partial class {{Model.ClassName}}: Bam.Data.Dao
 	{
 		public {{Model.ClassName}}():base()
