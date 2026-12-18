@@ -11,8 +11,9 @@ public class BamServiceClientModel
 {
     /// <summary>Builds the model for <paramref name="serviceType"/>, validating it for <paramref name="mode"/>.</summary>
     /// <exception cref="ServiceClientGenerationException">
-    /// Thrown when the type is not a <c>[WebService]</c>, or Subclass mode is requested but some remotable
-    /// method is not virtual.
+    /// Thrown when the type is not a <c>[WebService]</c>, when a remotable method's name is overloaded (the
+    /// <c>/invoke</c> host finds a method by name alone, so it refuses an overloaded one), or when Subclass mode
+    /// is requested but some remotable method is not virtual.
     /// </exception>
     public BamServiceClientModel(Type serviceType, GenerationMode mode = GenerationMode.Subclass, Type? interfaceType = null)
     {
@@ -29,6 +30,14 @@ public class BamServiceClientModel
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName && !m.IsGenericMethodDefinition && m.DeclaringType != typeof(object))
             .ToArray();
+
+        string[] overloaded = OverloadedNames(serviceType, methods);
+        if (overloaded.Length > 0)
+        {
+            throw new ServiceClientGenerationException(serviceType,
+                $"Overloaded methods can't be called through /invoke, which finds a method by name alone: {string.Join(", ", overloaded)}. " +
+                "Give each overload its own name.");
+        }
 
         if (mode == GenerationMode.Subclass)
         {
@@ -48,6 +57,25 @@ public class BamServiceClientModel
     }
 
     /// <summary>The service type being wrapped.</summary>
+    /// <summary>
+    /// The remotable method names that more than one public method on <paramref name="serviceType"/> shares, each
+    /// with its count. The count uses the same members the <c>/invoke</c> host searches (public instance and static
+    /// methods, inherited ones included), so an overload the client wouldn't generate (a generic or static one, or
+    /// one on a base type) still counts.
+    /// </summary>
+    private static string[] OverloadedNames(Type serviceType, IEnumerable<MethodInfo> methods)
+    {
+        MethodInfo[] searched = serviceType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+        return methods
+            .Select(m => m.Name)
+            .Distinct(StringComparer.Ordinal)
+            .Select(name => new KeyValuePair<string, int>(name, searched.Count(m => string.Equals(m.Name, name, StringComparison.Ordinal))))
+            .Where(pair => pair.Value > 1)
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => $"{pair.Key} ({pair.Value} overloads)")
+            .ToArray();
+    }
+
     public Type ServiceType { get; }
     /// <summary>The generation mode.</summary>
     public GenerationMode Mode { get; }
