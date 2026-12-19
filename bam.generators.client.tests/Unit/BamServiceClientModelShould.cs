@@ -108,6 +108,39 @@ namespace Bam.Generators.Client.Tests.Unit
         }
 
         [UnitTest]
+        public void RejectStaticAndGenericOverloads()
+        {
+            When.A<Type>("building models for [WebService]s whose Echo is overloaded by a static and by a generic method",
+                typeof(StaticOverloadEchoService),
+                (serviceType) => new StaticGenericOutcome(
+                    MessageFor(serviceType, GenerationMode.Interface),
+                    MessageFor(typeof(GenericOverloadEchoService), GenerationMode.Interface)))
+            .TheTest
+            .ShouldPass<StaticGenericOutcome>((because, outcome) =>
+            {
+                because.ItsTrue("a static overload is refused", outcome.StaticMessage?.Contains("Echo (2 overloads)") ?? false);
+                because.ItsTrue("a generic overload is refused", outcome.GenericMessage?.Contains("Echo (2 overloads)") ?? false);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
+        public void AcceptAMethodThatHidesABaseMethodWithTheSameSignature()
+        {
+            When.A<Type>("building a subclass model for a [WebService] that hides a base Echo with the same signature",
+                typeof(HidingEchoService),
+                (serviceType) => MessageFor(serviceType, GenerationMode.Subclass) ?? string.Empty)
+            .TheTest
+            .ShouldPass<string>((because, message) =>
+            {
+                because.ItsTrue("it is not refused, because the host resolves the derived method", message.Length == 0);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void AcceptAServiceWithoutOverloads()
         {
             When.A<Type>("building a subclass model for a [WebService] with distinct method names",
@@ -157,5 +190,7 @@ namespace Bam.Generators.Client.Tests.Unit
         }
 
         private sealed record OverloadOutcome(string? SubclassMessage, string? InterfaceMessage);
+
+        private sealed record StaticGenericOutcome(string? StaticMessage, string? GenericMessage);
     }
 }

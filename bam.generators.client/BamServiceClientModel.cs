@@ -57,25 +57,6 @@ public class BamServiceClientModel
     }
 
     /// <summary>The service type being wrapped.</summary>
-    /// <summary>
-    /// The remotable method names that more than one public method on <paramref name="serviceType"/> shares, each
-    /// with its count. The count uses the same members the <c>/invoke</c> host searches (public instance and static
-    /// methods, inherited ones included), so an overload the client wouldn't generate (a generic or static one, or
-    /// one on a base type) still counts.
-    /// </summary>
-    private static string[] OverloadedNames(Type serviceType, IEnumerable<MethodInfo> methods)
-    {
-        MethodInfo[] searched = serviceType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
-        return methods
-            .Select(m => m.Name)
-            .Distinct(StringComparer.Ordinal)
-            .Select(name => new KeyValuePair<string, int>(name, searched.Count(m => string.Equals(m.Name, name, StringComparison.Ordinal))))
-            .Where(pair => pair.Value > 1)
-            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => $"{pair.Key} ({pair.Value} overloads)")
-            .ToArray();
-    }
-
     public Type ServiceType { get; }
     /// <summary>The generation mode.</summary>
     public GenerationMode Mode { get; }
@@ -96,4 +77,41 @@ public class BamServiceClientModel
     public string InterfaceName => InterfaceType != null
         ? CSharpTypeName.Of(InterfaceType)
         : $"global::{(ServiceType.Namespace == null ? string.Empty : ServiceType.Namespace + ".")}I{ServiceType.Name}";
+
+    /// <summary>
+    /// The remotable method names the <c>/invoke</c> host can't resolve, each with its overload count. Ambiguity is
+    /// decided the way the host decides it, with <see cref="Type.GetMethod(string, BindingFlags)"/> over public
+    /// instance and static methods (inherited ones included): same-name methods with differing signatures are
+    /// ambiguous, including a static, generic or base-type one the client wouldn't generate. A <c>new</c> method
+    /// hiding a base method with the same signature resolves to the most derived one, so it isn't refused.
+    /// </summary>
+    private static string[] OverloadedNames(Type serviceType, IEnumerable<MethodInfo> methods)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+        List<string> overloaded = new List<string>();
+        foreach (string name in methods.Select(m => m.Name).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            try
+            {
+                _ = serviceType.GetMethod(name, flags);
+            }
+            catch (AmbiguousMatchException)
+            {
+                int signatures = serviceType.GetMethods(flags)
+                    .Where(m => string.Equals(m.Name, name, StringComparison.Ordinal))
+                    .Select(SignatureOf)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
+                overloaded.Add($"{name} ({signatures} overloads)");
+            }
+        }
+
+        return overloaded.ToArray();
+    }
+
+    private static string SignatureOf(MethodInfo method)
+    {
+        string parameters = string.Join(",", method.GetParameters().Select(p => p.ParameterType.ToString()));
+        return $"{(method.IsGenericMethodDefinition ? method.GetGenericArguments().Length : 0)}({parameters})";
+    }
 }
