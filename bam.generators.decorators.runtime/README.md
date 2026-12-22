@@ -83,5 +83,5 @@ The runtime is self-contained:
 ```bash
 dotnet build bam.generators.decorators.runtime/bam.generators.decorators.runtime.csproj
 dotnet build bam.generators.decorators.runtime.compat472/bam.generators.decorators.runtime.compat472.csproj   # net472 compile proof
-./pack-runtime.sh            # packs to ~/.bam/build/pack/Release/
+./pack-runtime.sh            # packs to bam.generators.decorators.runtime/bin/Release/
 ```

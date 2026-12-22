@@ -20,8 +20,6 @@
     <RepositoryUrl>https://github.com/BryanApellanes/bam.generators</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>bam;decorator;interception;netstandard</PackageTags>
-    <PackageOutputPath Condition=" '$(OS)' == 'Windows_NT' ">$(HOMEDRIVE)$(HOMEPATH)/.bam/build/pack/$(Configuration)/</PackageOutputPath>
-    <PackageOutputPath Condition=" '$(OS)' != 'Windows_NT' ">$(HOME)/.bam/build/pack/$(Configuration)/</PackageOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
