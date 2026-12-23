@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Bam.CommandLine;
 using Bam.Data.Repositories;
-using System.CodeDom.Compiler;
 using Google.Protobuf;
 using Bam.CommandLine;
 using Bam;
