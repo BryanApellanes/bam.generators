@@ -10,7 +10,7 @@
 
   <PropertyGroup Label="Package">
     <IsPackable>true</IsPackable>
-    <!-- The owner's reserved BamToolkit. prefix on nuget.org (Bam. can't be reserved; owner 2026-12-24); the namespace doesn't change. -->
+    <!-- The BamToolkit. prefix the owner chose for nuget.org (Bam. can't be reserved; owner 2026-12-24); the namespace doesn't change. -->
     <PackageId>BamToolkit.Generators.Decorators.Runtime</PackageId>
     <Version>1.0.0</Version>
     <Authors>Bryan Apellanes</Authors>
