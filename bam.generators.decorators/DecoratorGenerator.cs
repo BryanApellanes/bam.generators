@@ -33,7 +33,7 @@ namespace Bam.Generators.Decorators
         /// <summary>
         /// Gets or sets a value indicating whether generated decorators include the <c>ServiceRegistry</c>
         /// extension methods (the <c>Decorate</c> method and the <c>this ServiceRegistry</c> hook overloads).
-        /// Defaults to true. When false, the output references the <c>bam.generators.decorators.runtime</c>
+        /// Defaults to true. When false, the output references the <c>BamToolkit.Generators.Decorators.Runtime</c>
         /// package alone, for hosts on another container; see <see cref="DecoratorFactory"/>.
         /// </summary>
         public bool RegistryExtensions { get; set; } = true;

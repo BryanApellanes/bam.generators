@@ -1,4 +1,4 @@
-# Packs bam.generators.decorators.runtime for nuget.org (bam.generators#54). A tag runtime-vX.Y.Z or
+# Packs bam.generators.decorators.runtime (package BamToolkit.Generators.Decorators.Runtime) for nuget.org (bam.generators#54). A tag runtime-vX.Y.Z or
 # runtime-vX.Y.Z-preview.N packs it, checks it, and then, once the owner approves the run in the nuget environment,
 # pushes exactly the package that was checked. Run by hand (workflow_dispatch) or from a pull request it only packs and
 # checks: a dry run.
@@ -44,7 +44,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   PROJECT: bam.generators.decorators.runtime/bam.generators.decorators.runtime.csproj
-  PACKAGE_ID: bam.generators.decorators.runtime
+  PACKAGE_ID: BamToolkit.Generators.Decorators.Runtime
 
 jobs:
   pack:
