@@ -7,7 +7,7 @@ Generating a decorator still takes the generator (`bam generate Decorator`, .NET
 ## Install
 
 ```
-dotnet add package bam.generators.decorators.runtime
+dotnet add package BamToolkit.Generators.Decorators.Runtime
 ```
 
 ## Use a generated decorator
@@ -71,7 +71,7 @@ Hosts on the Bam framework get this for free: `bam.generators.decorators` instal
 
 | Package | Targets | Holds |
 |---|---|---|
-| `bam.generators.decorators.runtime` | `netstandard2.0`, `net10.0` | Everything a generated decorator type references. |
+| `BamToolkit.Generators.Decorators.Runtime` (project `bam.generators.decorators.runtime`) | `netstandard2.0`, `net10.0` | Everything a generated decorator type references. |
 | `bam.generators.decorators` | `net10.0` | The generator, the `ServiceRegistry` extensions, and the `ILogger` adapter. References the runtime and `bam.base`. |
 
 A generated file holds two classes: the decorator and an extensions class with typed hooks. Generated with the default options, the extensions class also carries `ServiceRegistry` overloads that need `bam.generators.decorators`; generated with `WithoutRegistryExtensions()`, the whole file needs only this package.
