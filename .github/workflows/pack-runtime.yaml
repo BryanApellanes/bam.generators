@@ -1,50 +1,171 @@
+# Packs bam.generators.decorators.runtime for nuget.org (bam.generators#54). A tag runtime-vX.Y.Z or
+# runtime-vX.Y.Z-preview.N packs it, checks it, and then, once the owner approves the run in the nuget environment,
+# pushes exactly the package that was checked. Run by hand (workflow_dispatch) or from a pull request it only packs and
+# checks: a dry run.
+# Adapted from bam.base's nuget.yml (bam.base#78). The differences:
+# - The runtime references nothing outside its own project, so it builds from a plain checkout: no sibling framework
+#   layout (bamtk#77) and no bamtk pointer check.
+# - The version is <Version> in the runtime's csproj. A tag that doesn't equal it is refused.
+# pack hands the package to publish through the Actions cache (per repository, not the account's artifact storage),
+# and publish refuses it unless its SHA-256 is the one pack logged. publish builds nothing: no restore and no MSBuild
+# run in the job that can get a nuget.org key. Only the pinned checkout, cache and login actions do, and the cache's
+# tar extraction is trusted for the hand-off directory alone, so keep its path exactly that.
+# A failed publish can be re-run on its own: the restore falls back to this run's earlier attempt, and the hash check
+# still applies. The cache entry is evicted after 7 days without access, so an approval later than that misses it;
+# re-run all jobs then (pack packs the same tag again and logs a new hash).
+# The push uses nuget.org trusted publishing: the job trades GitHub's OIDC token for a short-lived API key, so no key
+# is stored anywhere. nuget.org issues one only for the policy the owner set up (this repository, this workflow file,
+# the nuget environment); until that policy exists, publish fails at login and pushes nothing.
 name: Pack decorator runtime
 
-# The runtime references nothing outside its own project, so it builds from a plain checkout: no sibling
-# framework layout (bamtk#77) is needed here. Pushes to nuget.org only when the NUGET_API_KEY secret exists.
 on:
   push:
-    tags: ['runtime-v*']
+    tags: [ "runtime-v*" ]
+  # A PR that touches the pack runs pack alone (read-only token, no secrets, nothing saved or pushed).
+  pull_request:
+    branches: [ bam_generators ]
+    paths:
+      - ".github/workflows/pack-runtime.yaml"
+      - "bam.generators.decorators.runtime/**"
+      - "bam.generators.decorators.runtime.compat472/**"
   workflow_dispatch:
-
-env:
-  DOTNET_NOLOGO: true
-  DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  PROJECT: bam.generators.decorators.runtime/bam.generators.decorators.runtime.csproj
+  PACKAGE_ID: bam.generators.decorators.runtime
 
 jobs:
   pack:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - name: Check out
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up .NET 10
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
       - name: Build the runtime (netstandard2.0 + net10.0) and the net472 compile proof
+        shell: bash
         run: |
-          dotnet build bam.generators.decorators.runtime/bam.generators.decorators.runtime.csproj -c Release
+          set -euo pipefail
+          dotnet build "$PROJECT" -c Release
           dotnet build bam.generators.decorators.runtime.compat472/bam.generators.decorators.runtime.compat472.csproj -c Release
 
-      - name: Pack
-        run: dotnet pack bam.generators.decorators.runtime/bam.generators.decorators.runtime.csproj -c Release -p:PackageOutputPath="$RUNNER_TEMP/pack/"
+      - name: Pack, and check the version against the tag
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's#.*<Version>\(.*\)</Version>.*#\1#p' "$PROJECT" | head -1)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]] || { echo "::error::<Version> '$v' isn't X.Y.Z or X.Y.Z-preview.N"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "${GITHUB_REF_NAME#runtime-v}" != "$v" ]; then
+            echo "::error::the tag says ${GITHUB_REF_NAME#runtime-v} but the csproj's <Version> is $v: tag runtime-v$v, or bump <Version> first"
+            exit 1
+          fi
+          dotnet pack "$PROJECT" -c Release --no-build -p:PackageOutputPath="$RUNNER_TEMP/nuget/"
+          [ -f "$RUNNER_TEMP/nuget/$PACKAGE_ID.$v.nupkg" ] || { echo "::error::pack didn't write $PACKAGE_ID.$v.nupkg: $(ls "$RUNNER_TEMP/nuget")"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Upload package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Record the package's hash
+        id: hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(sha256sum < "$RUNNER_TEMP/nuget/$PACKAGE_ID.$VERSION.nupkg" | cut -d' ' -f1)
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::sha256 '$sha' isn't 64 hex digits"; exit 1; }
+          echo "$PACKAGE_ID.$VERSION.nupkg sha256 $sha"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/handoff"
+          cp "$RUNNER_TEMP/nuget/$PACKAGE_ID.$VERSION.nupkg" "$RUNNER_TEMP/handoff/"
+
+      - name: Hand the package to publish
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: bam.generators.decorators.runtime
-          path: ${{ runner.temp }}/pack/*.nupkg
+          path: ${{ runner.temp }}/handoff
+          key: nuget-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+
+  publish:
+    # Tag pushes only, never a dispatch or a PR, after pack passes. The nuget environment accepts runtime-v* tags only,
+    # and the owner approves each run.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/runtime-v')
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nuget
+    permissions:
+      contents: read
+      # For the OIDC token nuget.org trades for a short-lived key.
+      id-token: write
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refuse a tag that isn't on bam_generators
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/bam_generators || { echo "::error::$GITHUB_REF_NAME points at a commit that isn't on bam_generators."; exit 1; }
+
+      - name: Take the package pack checked
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/handoff
+          key: nuget-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nuget-runtime-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      - name: Refuse anything but that package
+        shell: bash
+        env:
+          PACKED_VERSION: ${{ needs.pack.outputs.version }}
+          PACKED_SHA256: ${{ needs.pack.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#runtime-v}"
+          [ "$v" = "$PACKED_VERSION" ] || { echo "::error::the tag says $v but pack built $PACKED_VERSION"; exit 1; }
+          package="$RUNNER_TEMP/handoff/$PACKAGE_ID.$v.nupkg"
+          [ "$(ls "$RUNNER_TEMP/handoff")" = "$PACKAGE_ID.$v.nupkg" ] || { echo "::error::the hand-off holds: $(ls "$RUNNER_TEMP/handoff")"; exit 1; }
+          [[ "$PACKED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::pack's sha256 '$PACKED_SHA256' isn't 64 hex digits"; exit 1; }
+          sha=$(sha256sum < "$package" | cut -d' ' -f1)
+          [ "$sha" = "$PACKED_SHA256" ] || { echo "::error::$package has sha256 $sha, not the $PACKED_SHA256 pack checked"; exit 1; }
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "pushing $package, sha256 $sha"
+
+      - name: Get a short-lived nuget.org key
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: bryanapellanes
 
       - name: Push to nuget.org
-        if: ${{ startsWith(github.ref, 'refs/tags/runtime-v') && env.NUGET_API_KEY != '' }}
+        shell: bash
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: dotnet nuget push "$RUNNER_TEMP"/pack/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          # The runner's own .NET is enough to push; nothing is built here.
+          dotnet nuget push "$PACKAGE" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+          echo "Pushed $PACKAGE_ID $VERSION: https://www.nuget.org/packages/$PACKAGE_ID/$VERSION"
