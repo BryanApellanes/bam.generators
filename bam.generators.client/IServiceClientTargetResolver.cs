@@ -1,0 +1,13 @@
+namespace Bam.Generators;
+
+/// <summary>
+/// Resolves the output stream a generated service client is written to.
+/// </summary>
+public interface IServiceClientTargetResolver
+{
+    /// <summary>Gets the output stream for the client generated from <paramref name="serviceType"/>.</summary>
+    /// <param name="targetResolver">Optional caller-supplied resolver mapping a file name to a stream.</param>
+    /// <param name="rootDirectory">Root output directory used when <paramref name="targetResolver"/> is null.</param>
+    /// <param name="serviceType">The service type whose client is being generated.</param>
+    Stream GetTargetClientStream(Func<string, Stream>? targetResolver, string rootDirectory, Type serviceType);
+}
