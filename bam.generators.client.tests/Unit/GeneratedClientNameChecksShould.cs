@@ -78,6 +78,86 @@ namespace Bam.Generators.Client.Tests.Unit
         }
 
         [UnitTest]
+        public void RefuseAMethodNameThatIsNotAnIdentifier()
+        {
+            When.A<GeneratedClientNameChecksShould>("generates a client for a service whose method name would break out of the generated source", this, test =>
+            {
+                Type service = HostileWebServices.ServiceWithMethod(HostileWebServices.MethodName, "value", typeof(void), typeof(string));
+                return new ClientRefusalOutcome(ModelRefusal(service, GenerationMode.Subclass), ModelRefusal(service, GenerationMode.Interface), GeneratorRefusal(service));
+            })
+            .TheTest
+            .ShouldPass<ClientRefusalOutcome>((because, outcome) =>
+            {
+                string expected = "Method name 'Run\", null); Evil(\"'";
+                because.ItsTrue("subclass mode refuses it, naming the method", outcome.Subclass?.Contains(expected) == true, outcome.Subclass);
+                because.ItsTrue("interface mode refuses it too", outcome.Interface?.Contains(expected) == true, outcome.Interface);
+                because.ItsTrue("the generator refuses it", outcome.Generator?.Contains(expected) == true, outcome.Generator);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
+        public void RefuseAParameterNameThatIsNotAnIdentifier()
+        {
+            When.A<GeneratedClientNameChecksShould>("generates a client for a service whose parameter name would break out of the generated source", this, test =>
+            {
+                Type service = HostileWebServices.ServiceWithMethod("Run", HostileWebServices.ParameterName, typeof(void), typeof(string));
+                return new ClientRefusalOutcome(ModelRefusal(service, GenerationMode.Subclass), ModelRefusal(service, GenerationMode.Interface), GeneratorRefusal(service));
+            })
+            .TheTest
+            .ShouldPass<ClientRefusalOutcome>((because, outcome) =>
+            {
+                string expected = $"Parameter name of Run '{HostileWebServices.ParameterName}'";
+                because.ItsTrue("subclass mode refuses it, naming the parameter", outcome.Subclass?.Contains(expected) == true, outcome.Subclass);
+                because.ItsTrue("interface mode refuses it too", outcome.Interface?.Contains(expected) == true, outcome.Interface);
+                because.ItsTrue("the generator refuses it", outcome.Generator?.Contains(expected) == true, outcome.Generator);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
+        public void RefuseABadReturnTypeAndABadSuppliedInterface()
+        {
+            When.A<GeneratedClientNameChecksShould>("generates a client whose return type or supplied interface carries a name no C# source could declare", this, test =>
+            {
+                Type returnType = HostileWebServices.Class(HostileWebServices.Namespace + ".Result");
+                Type service = HostileWebServices.ServiceWithMethod("Run", "value", returnType, typeof(string));
+                Type badInterface = HostileWebServices.Interface(HostileWebServices.Namespace + ".IEchoService");
+                return new SignatureRefusalOutcome(ModelRefusal(service, GenerationMode.Subclass), InterfaceRefusal(typeof(EchoService), badInterface));
+            })
+            .TheTest
+            .ShouldPass<SignatureRefusalOutcome>((because, outcome) =>
+            {
+                string expected = $"Namespace segment '{HostileWebServices.Namespace}'";
+                because.ItsTrue("a bad return type is refused", outcome.ReturnType?.Contains(expected + " of 'Hostile Space.Result'") == true, outcome.ReturnType);
+                because.ItsTrue("a bad supplied interface is refused", outcome.SuppliedInterface?.Contains(expected + " of 'Hostile Space.IEchoService'") == true, outcome.SuppliedInterface);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
+        public void RefuseNamesHoldingFormatCharacters()
+        {
+            When.A<GeneratedClientNameChecksShould>("generates clients whose type or method name holds a character the compiler drops", this, test =>
+            {
+                Type typeName = HostileWebServices.Service("Hostile." + HostileWebServices.FormatCharacterTypeName);
+                Type methodName = HostileWebServices.ServiceWithMethod(HostileWebServices.FormatCharacterMemberName, "value", typeof(void), typeof(string));
+                return new FormatCharacterOutcome(ModelRefusal(typeName, GenerationMode.Subclass), ModelRefusal(methodName, GenerationMode.Subclass));
+            })
+            .TheTest
+            .ShouldPass<FormatCharacterOutcome>((because, outcome) =>
+            {
+                because.ItsTrue("a type name holding U+202E is refused, escaped in the message", outcome.TypeName?.Contains("Type name 'Ec\\u202eho'") == true, outcome.TypeName);
+                because.ItsTrue("a method name holding U+200B is refused, escaped in the message", outcome.MethodName?.Contains("Method name 'Ru\\u200bn'") == true, outcome.MethodName);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void LeaveTheOutputForValidNamesUnchanged()
         {
             When.A<GeneratedClientNameChecksShould>("builds a model for a valid [WebService]", this, test =>
@@ -110,6 +190,19 @@ namespace Bam.Generators.Client.Tests.Unit
             }
         }
 
+        private static string? InterfaceRefusal(Type serviceType, Type interfaceType)
+        {
+            try
+            {
+                _ = new BamServiceClientModel(serviceType, GenerationMode.Interface, interfaceType);
+                return null;
+            }
+            catch (ServiceClientGenerationException ex)
+            {
+                return ex.Message;
+            }
+        }
+
         private static string? GeneratorRefusal(Type serviceType)
         {
             try
@@ -124,6 +217,10 @@ namespace Bam.Generators.Client.Tests.Unit
         }
 
         private sealed record ClientRefusalOutcome(string? Subclass, string? Interface, string? Generator);
+
+        private sealed record SignatureRefusalOutcome(string? ReturnType, string? SuppliedInterface);
+
+        private sealed record FormatCharacterOutcome(string? TypeName, string? MethodName);
 
         private sealed record TypeRefusalOutcome(string? Service, string? NestedParameter, string? Generator);
 

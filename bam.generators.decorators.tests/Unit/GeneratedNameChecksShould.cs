@@ -77,6 +77,27 @@ namespace Bam.Generators.Decorators.Tests.Unit
         }
 
         [UnitTest]
+        public void RefuseNamesHoldingFormatCharacters()
+        {
+            When.A<GeneratedNameChecksShould>("decorates types and members whose names hold characters the compiler drops", this, test =>
+            {
+                HostilePair typeName = HostileNames.Pair("Hostile." + HostileNames.FormatCharacterTypeName);
+                HostilePair memberName = HostileNames.PairWithMethod(HostileNames.FormatCharacterMemberName);
+                return new FormatCharacterOutcome(DecoratorRefusal(typeName), RendererRefusal(typeName.Interface), DecoratorRefusal(memberName), CSharpTypeName.IsIdentifier("IEcho"));
+            })
+            .TheTest
+            .ShouldPass<FormatCharacterOutcome>((because, outcome) =>
+            {
+                because.ItsTrue("a type name holding U+202E is refused, escaped in the message", outcome.TypeName?.Contains("Type name 'IEc\\u202eho'") == true, outcome.TypeName);
+                because.ItsTrue("CSharpTypeName refuses it too", outcome.Renderer?.Contains("Type name 'IEc\\u202eho'") == true, outcome.Renderer);
+                because.ItsTrue("a member name holding U+200B is refused, escaped in the message", outcome.MemberName?.Contains("Member name 'Ru\\u200bn'") == true, outcome.MemberName);
+                because.ItsTrue("the same name without the character is an identifier", outcome.PlainIsIdentifier);
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void CheckEveryShapeOfAType()
         {
             When.A<GeneratedNameChecksShould>("names arrays, pointers, by-refs and generic arguments of a hostile type", this, test =>
@@ -199,6 +220,8 @@ namespace Bam.Generators.Decorators.Tests.Unit
         private sealed record RefusalOutcome(string? Decorator, string? Renderer);
 
         private sealed record TypeRefusalOutcome(string? Decorator, string? Renderer, string? NestedParameter);
+
+        private sealed record FormatCharacterOutcome(string? TypeName, string? Renderer, string? MemberName, bool PlainIsIdentifier);
 
         private sealed record ShapeOutcome(bool Array, bool Matrix, bool Pointer, bool ByRef, bool GenericArgument, bool NotDigits, bool BareTick, bool TrailingText);
 

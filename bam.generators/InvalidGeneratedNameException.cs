@@ -5,7 +5,7 @@ namespace Bam.Generators;
 /// source: a namespace segment, a type name, a generic parameter name, or a member or parameter name. Source
 /// compiled from C# always passes; only names that hand-written or obfuscated IL can carry are refused.
 /// Generators wrap this in their own refusal (<c>DecoratorGenerationException</c>,
-/// <see cref="ServiceClientGenerationException"/>).
+/// <c>ServiceClientGenerationException</c>).
 /// </summary>
 public class InvalidGeneratedNameException : Exception
 {

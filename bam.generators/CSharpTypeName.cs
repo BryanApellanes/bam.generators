@@ -170,7 +170,34 @@ public static class CSharpTypeName
     }
 
     /// <summary>
-    /// Returns <paramref name="name"/> when it is a valid C# identifier, for writing into generated source.
+    /// Gets a value indicating whether <paramref name="name"/> can be written into generated source as an
+    /// identifier: <see cref="SyntaxFacts.IsValidIdentifier"/> holds and the name has no Unicode format
+    /// character (category Cf, such as U+200B or U+202E). The lexer accepts those characters in an identifier
+    /// but drops them, so a name holding one would bind to another name (<c>Ec&#x202E;ho</c> reads as
+    /// <c>Echo</c>). C# source can't declare such a name; only IL can. Every name check in the generators
+    /// goes through this predicate.
+    /// </summary>
+    public static bool IsIdentifier(string? name)
+    {
+        if (name == null || !SyntaxFacts.IsValidIdentifier(name))
+        {
+            return false;
+        }
+
+        foreach (char character in name)
+        {
+            if (char.GetUnicodeCategory(character) == System.Globalization.UnicodeCategory.Format)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="name"/> when it is a valid C# identifier (see <see cref="IsIdentifier"/>), for
+    /// writing into generated source.
     /// </summary>
     /// <param name="name">The name read from metadata.</param>
     /// <param name="role">What the name is, for the message, e.g. <c>Method name</c>.</param>
@@ -265,7 +292,7 @@ public static class CSharpTypeName
 
     private static string RequireIdentifier(string? name, string role, Type? type)
     {
-        if (name == null || !SyntaxFacts.IsValidIdentifier(name))
+        if (!IsIdentifier(name))
         {
             throw new InvalidGeneratedNameException(role, name, type);
         }
@@ -292,7 +319,7 @@ public static class CSharpTypeName
         string name = type.Name;
         int tick = name.IndexOf('`');
         string identifier = tick >= 0 ? name.Substring(0, tick) : name;
-        if (!SyntaxFacts.IsValidIdentifier(identifier) || (tick >= 0 && !IsArity(name, tick + 1)))
+        if (!IsIdentifier(identifier) || (tick >= 0 && !IsArity(name, tick + 1)))
         {
             throw new InvalidGeneratedNameException("Type name", name, type.DeclaringType);
         }

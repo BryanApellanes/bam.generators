@@ -15,6 +15,15 @@ namespace Bam.Generators.Decorators.Tests.Fixtures
         /// <summary>A type name that is not an identifier.</summary>
         public const string TypeName = "IHostile\"; class X {} //";
 
+        /// <summary>
+        /// A type name holding U+202E (right-to-left override), a Unicode format character. SyntaxFacts accepts
+        /// it, but the compiler drops it, so the name would bind to <c>IEcho</c>.
+        /// </summary>
+        public const string FormatCharacterTypeName = "IEc\u202Eho";
+
+        /// <summary>A member name holding U+200B (zero-width space), which the compiler drops: it reads as <c>Run</c>.</summary>
+        public const string FormatCharacterMemberName = "Ru\u200Bn";
+
         /// <summary>A generic parameter name that is not an identifier.</summary>
         public const string GenericParameter = "T> void Run<T";
 
@@ -84,6 +93,23 @@ namespace Bam.Generators.Decorators.Tests.Fixtures
             MethodBuilder run = implementation.DefineMethod("Run", ImplementingMethod, typeof(void), Type.EmptyTypes);
             run.DefineGenericParameters(genericParameter);
             run.GetILGenerator().Emit(OpCodes.Ret);
+            return new HostilePair(hostileInterface, implementation.CreateType());
+        }
+
+        /// <summary>
+        /// Emits <c>Hostile.IHostile</c> with one method, <c>void {methodName}()</c>, and a class implementing it.
+        /// </summary>
+        public static HostilePair PairWithMethod(string methodName)
+        {
+            ModuleBuilder module = NewModule();
+            TypeBuilder interfaceBuilder = module.DefineType("Hostile.IHostile", PublicInterface);
+            interfaceBuilder.DefineMethod(methodName, InterfaceMethod, typeof(void), Type.EmptyTypes);
+            Type hostileInterface = interfaceBuilder.CreateType();
+
+            TypeBuilder implementation = module.DefineType("Hostile.Hostile", TypeAttributes.Public | TypeAttributes.Class);
+            implementation.AddInterfaceImplementation(hostileInterface);
+            MethodBuilder method = implementation.DefineMethod(methodName, ImplementingMethod, typeof(void), Type.EmptyTypes);
+            method.GetILGenerator().Emit(OpCodes.Ret);
             return new HostilePair(hostileInterface, implementation.CreateType());
         }
 

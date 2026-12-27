@@ -1,6 +1,5 @@
 using Bam.DependencyInjection;
 using Bam.Logging;
-using Microsoft.CodeAnalysis.CSharp;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -55,9 +54,9 @@ namespace Bam.Generators.Decorators
             InterfaceType = interfaceType;
             ImplementationType = implementationType;
             RegistryExtensions = registryExtensions;
-            if (!SyntaxFacts.IsValidIdentifier(DecoratorTypeName))
+            if (!CSharpTypeName.IsIdentifier(DecoratorTypeName))
             {
-                throw new DecoratorGenerationException(interfaceType, $"'{DecoratorTypeName}' is not a valid C# type name; {implementationType.FullName} cannot be decorated.");
+                throw new DecoratorGenerationException(interfaceType, $"{CSharpTypeName.ForMessage(DecoratorTypeName)} is not a valid C# type name; {CSharpTypeName.ForMessage(implementationType.FullName)} cannot be decorated.");
             }
 
             Methods = new List<DecoratorMethodModel>();
@@ -313,16 +312,16 @@ namespace Bam.Generators.Decorators
         // names only hand-written or obfuscated IL can carry, which would otherwise corrupt the generated file.
         private void RequireIdentifiers(string memberName, ParameterInfo[] parameters)
         {
-            if (!SyntaxFacts.IsValidIdentifier(memberName))
+            if (!CSharpTypeName.IsIdentifier(memberName))
             {
-                throw new DecoratorGenerationException(InterfaceType, $"Member name '{memberName}' is not a valid C# identifier.");
+                throw new DecoratorGenerationException(InterfaceType, $"Member name {CSharpTypeName.ForMessage(memberName)} is not a valid C# identifier.");
             }
 
             foreach (ParameterInfo parameter in parameters)
             {
-                if (parameter.Name == null || !SyntaxFacts.IsValidIdentifier(parameter.Name))
+                if (!CSharpTypeName.IsIdentifier(parameter.Name))
                 {
-                    throw new DecoratorGenerationException(InterfaceType, $"{memberName} has a parameter whose name is not a valid C# identifier.");
+                    throw new DecoratorGenerationException(InterfaceType, $"{CSharpTypeName.ForMessage(memberName)} has a parameter whose name is not a valid C# identifier.");
                 }
             }
         }

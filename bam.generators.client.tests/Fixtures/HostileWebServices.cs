@@ -16,6 +16,18 @@ namespace Bam.Generators.Client.Tests.Fixtures
         /// <summary>A type name that is not an identifier.</summary>
         public const string TypeName = "Echo\"; class X {} //";
 
+        /// <summary>A type name holding U+202E (right-to-left override), which the compiler drops: it reads as <c>Echo</c>.</summary>
+        public const string FormatCharacterTypeName = "Ec\u202Eho";
+
+        /// <summary>A member name holding U+200B (zero-width space), which the compiler drops: it reads as <c>Run</c>.</summary>
+        public const string FormatCharacterMemberName = "Ru\u200Bn";
+
+        /// <summary>A method name that would close the string literal it is written into.</summary>
+        public const string MethodName = "Run\", null); Evil(\"";
+
+        /// <summary>A parameter name that would end the parameter list it is written into.</summary>
+        public const string ParameterName = "a) { Evil(); } void X(int b";
+
         /// <summary>A generic parameter name that is not an identifier.</summary>
         public const string GenericParameter = "T> void Run<T";
 
@@ -50,6 +62,37 @@ namespace Bam.Generators.Client.Tests.Fixtures
             run.DefineParameter(1, ParameterAttributes.None, "value");
             run.GetILGenerator().Emit(OpCodes.Ret);
             return service.CreateType();
+        }
+
+        /// <summary>
+        /// Emits a public <c>[WebService]</c> class <c>Hostile.EchoService</c> with one virtual method,
+        /// <c>{returnType} {methodName}({parameterType} {parameterName})</c>, which returns default.
+        /// </summary>
+        public static Type ServiceWithMethod(string methodName, string parameterName, Type returnType, Type parameterType)
+        {
+            TypeBuilder service = NewService("Hostile.EchoService");
+            MethodBuilder method = service.DefineMethod(methodName, MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.HideBySig | MethodAttributes.NewSlot, returnType, new Type[] { parameterType });
+            method.DefineParameter(1, ParameterAttributes.None, parameterName);
+            ILGenerator il = method.GetILGenerator();
+            if (returnType != typeof(void))
+            {
+                il.Emit(OpCodes.Ldnull);
+            }
+
+            il.Emit(OpCodes.Ret);
+            return service.CreateType();
+        }
+
+        /// <summary>Emits an empty public class with the given full name, for use as a return or parameter type.</summary>
+        public static Type Class(string fullName)
+        {
+            return NewModule().DefineType(fullName, TypeAttributes.Public | TypeAttributes.Class).CreateType();
+        }
+
+        /// <summary>Emits an empty public interface with the given full name, for use as a supplied client interface.</summary>
+        public static Type Interface(string fullName)
+        {
+            return NewModule().DefineType(fullName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract).CreateType();
         }
 
         private static TypeBuilder NewService(string fullName)
