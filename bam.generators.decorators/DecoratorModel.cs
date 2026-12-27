@@ -64,9 +64,29 @@ namespace Bam.Generators.Decorators
             Properties = new List<DecoratorPropertyModel>();
             Events = new List<DecoratorEventModel>();
 
-            ReflectMembers();
-            Hooks = BuildHooks();
+            // Every name the decorator writes comes from metadata. CSharpTypeName checks each namespace
+            // segment, type name and generic parameter name as it writes it; checking them all here, before
+            // anything is rendered, turns a refusal into the same exception as every other.
+            try
+            {
+                CSharpTypeName.RequireNamespace(Namespace);
+                _interfaceName = CSharpTypeName.Of(InterfaceType);
+                _implementationName = CSharpTypeName.Of(ImplementationType);
+                InterfaceSimpleName = CSharpTypeName.SimpleNameOf(InterfaceType);
+                ImplementationSimpleName = CSharpTypeName.SimpleNameOf(ImplementationType);
+
+                ReflectMembers();
+                RequireMemberTypeNames();
+                Hooks = BuildHooks();
+            }
+            catch (InvalidGeneratedNameException ex)
+            {
+                throw new DecoratorGenerationException(interfaceType, ex.Message, ex);
+            }
         }
+
+        private readonly string _interfaceName;
+        private readonly string _implementationName;
 
         /// <summary>Gets the service interface the decorator implements.</summary>
         public Type InterfaceType { get; }
@@ -127,10 +147,22 @@ namespace Bam.Generators.Decorators
         public string FileName => DecoratorTypeName + ".cs";
 
         /// <summary>Gets the fully-qualified name of the service interface.</summary>
-        public string InterfaceName => CSharpTypeName.Of(InterfaceType);
+        public string InterfaceName => _interfaceName;
 
         /// <summary>Gets the fully-qualified name of the implementation type.</summary>
-        public string ImplementationName => CSharpTypeName.Of(ImplementationType);
+        public string ImplementationName => _implementationName;
+
+        /// <summary>
+        /// Gets the interface's simple name as metadata holds it (<c>IEchoService</c>, <c>IBoxService`1</c>),
+        /// as the generated doc comments write it. Checked like every other name written into the source.
+        /// </summary>
+        public string InterfaceSimpleName { get; }
+
+        /// <summary>
+        /// Gets the implementation type's simple name as metadata holds it, as the generated doc comments
+        /// write it. Checked like every other name written into the source.
+        /// </summary>
+        public string ImplementationSimpleName { get; }
 
         /// <summary>Gets the fully-qualified base type of the generated decorator.</summary>
         public string BaseTypeName => $"global::Bam.Generators.Decorators.Decorator<{InterfaceName}, {ImplementationName}>";
@@ -291,6 +323,27 @@ namespace Bam.Generators.Decorators
                 if (parameter.Name == null || !SyntaxFacts.IsValidIdentifier(parameter.Name))
                 {
                     throw new DecoratorGenerationException(InterfaceType, $"{memberName} has a parameter whose name is not a valid C# identifier.");
+                }
+            }
+        }
+
+        // The types every member writes (its declaring interface, return, parameter, property and handler
+        // types) and the names of a generic method's parameters, checked before anything is rendered.
+        private void RequireMemberTypeNames()
+        {
+            foreach (DecoratorMemberModel member in Members)
+            {
+                foreach (Type type in member.ReferencedTypes)
+                {
+                    CSharpTypeName.Of(type);
+                }
+            }
+
+            foreach (DecoratorMethodModel method in Methods.Where(method => method.Method.IsGenericMethodDefinition))
+            {
+                foreach (Type parameter in method.Method.GetGenericArguments())
+                {
+                    CSharpTypeName.GenericParameterName(parameter);
                 }
             }
         }

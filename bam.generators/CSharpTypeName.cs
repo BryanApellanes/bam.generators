@@ -24,6 +24,9 @@ namespace Bam.Generators;
 /// </remarks>
 public static class CSharpTypeName
 {
+    /// <summary>The most characters of an offending name a refusal message quotes.</summary>
+    public const int MessageNameLength = 128;
+
     private const string NullableAttributeName = "System.Runtime.CompilerServices.NullableAttribute";
     private const string NullableContextAttributeName = "System.Runtime.CompilerServices.NullableContextAttribute";
     private const byte Annotated = 2;
@@ -142,7 +145,7 @@ public static class CSharpTypeName
                 constraint = "class";
             }
 
-            clauses.Append(" where ").Append(parameter.Name).Append(" : ").Append(constraint);
+            clauses.Append(" where ").Append(GenericParameterName(parameter)).Append(" : ").Append(constraint);
         }
 
         return clauses.ToString();
@@ -164,6 +167,155 @@ public static class CSharpTypeName
     public static string Identifier(string name)
     {
         return SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="name"/> when it is a valid C# identifier, for writing into generated source.
+    /// </summary>
+    /// <param name="name">The name read from metadata.</param>
+    /// <param name="role">What the name is, for the message, e.g. <c>Method name</c>.</param>
+    /// <exception cref="InvalidGeneratedNameException">The name is null or not a valid C# identifier.</exception>
+    public static string RequireIdentifier(string? name, string role)
+    {
+        return RequireIdentifier(name, role, null);
+    }
+
+    /// <summary>
+    /// Returns <paramref name="namespace"/> when each of its dot-separated segments is a valid C# identifier,
+    /// for writing into generated source.
+    /// </summary>
+    /// <exception cref="InvalidGeneratedNameException">A segment is empty or not a valid C# identifier.</exception>
+    public static string RequireNamespace(string @namespace)
+    {
+        return RequireNamespace(@namespace, null);
+    }
+
+    /// <summary>
+    /// Gets the simple name of <paramref name="type"/> as metadata holds it, the generic arity tick kept
+    /// (<c>IBoxService`1</c>), after checking it the way every type name written into generated source is
+    /// checked: a valid C# identifier, optionally followed by a tick and the arity.
+    /// </summary>
+    /// <exception cref="InvalidGeneratedNameException">The name is not a valid C# type name.</exception>
+    public static string SimpleNameOf(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+
+        RequireTypeName(type);
+        return type.Name;
+    }
+
+    /// <summary>Gets the name of the generic parameter <paramref name="parameter"/>, checked for generated source.</summary>
+    /// <exception cref="InvalidGeneratedNameException">The name is not a valid C# identifier.</exception>
+    public static string GenericParameterName(Type parameter)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+
+        return RequireIdentifier(parameter.Name, "Generic parameter name", parameter.DeclaringType);
+    }
+
+    /// <summary>
+    /// Renders a name read from metadata for an error message: quoted, with control and formatting characters
+    /// escaped, and cut short when it is longer than <see cref="MessageNameLength"/> characters, so a refusal
+    /// never echoes huge or multi-line input.
+    /// </summary>
+    public static string ForMessage(string? text)
+    {
+        return text == null ? "(none)" : "'" + Bounded(text, MessageNameLength) + "'";
+    }
+
+    /// <summary>
+    /// Returns <paramref name="text"/> as it is when it is at most <paramref name="maxLength"/> characters long
+    /// and holds no control or formatting characters; otherwise escapes those characters and cuts the text
+    /// short, noting its length.
+    /// </summary>
+    public static string Bounded(string? text, int maxLength)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        bool tooLong = text.Length > maxLength;
+        string shown = tooLong ? text.Substring(0, maxLength) : text;
+        StringBuilder bounded = new StringBuilder(shown.Length);
+        foreach (char character in shown)
+        {
+            if (IsUnprintable(character))
+            {
+                bounded.Append("\\u").Append(((int)character).ToString("x4", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                bounded.Append(character);
+            }
+        }
+
+        return tooLong ? $"{bounded}... ({text.Length} characters)" : bounded.ToString();
+    }
+
+    private static bool IsUnprintable(char character)
+    {
+        System.Globalization.UnicodeCategory category = char.GetUnicodeCategory(character);
+        return char.IsControl(character)
+            || category == System.Globalization.UnicodeCategory.Format
+            || category == System.Globalization.UnicodeCategory.LineSeparator
+            || category == System.Globalization.UnicodeCategory.ParagraphSeparator
+            || category == System.Globalization.UnicodeCategory.Surrogate;
+    }
+
+    private static string RequireIdentifier(string? name, string role, Type? type)
+    {
+        if (name == null || !SyntaxFacts.IsValidIdentifier(name))
+        {
+            throw new InvalidGeneratedNameException(role, name, type);
+        }
+
+        return name;
+    }
+
+    private static string RequireNamespace(string @namespace, Type? type)
+    {
+        ArgumentNullException.ThrowIfNull(@namespace);
+
+        foreach (string segment in @namespace.Split('.'))
+        {
+            RequireIdentifier(segment, "Namespace segment", type);
+        }
+
+        return @namespace;
+    }
+
+    // A type's metadata name is an identifier, followed for a generic type by a tick and its arity
+    // (List`1). Returns the identifier part, which is what generated source writes.
+    private static string RequireTypeName(Type type)
+    {
+        string name = type.Name;
+        int tick = name.IndexOf('`');
+        string identifier = tick >= 0 ? name.Substring(0, tick) : name;
+        if (!SyntaxFacts.IsValidIdentifier(identifier) || (tick >= 0 && !IsArity(name, tick + 1)))
+        {
+            throw new InvalidGeneratedNameException("Type name", name, type.DeclaringType);
+        }
+
+        return identifier;
+    }
+
+    private static bool IsArity(string name, int start)
+    {
+        if (start >= name.Length)
+        {
+            return false;
+        }
+
+        for (int i = start; i < name.Length; i++)
+        {
+            if (name[i] < '0' || name[i] > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Names `actual` while walking `declared` — the same type as the member declared it, which differs from
@@ -188,7 +340,7 @@ public static class CSharpTypeName
             // A parameter of the declaring type stands for whatever was substituted; what was substituted
             // carries no flags of its own. A parameter of the method is named as itself.
             byte flag = flags.Next();
-            string name = actual.IsGenericParameter ? actual.Name : Render(actual, actual, NullableFlags.None);
+            string name = actual.IsGenericParameter ? GenericParameterName(actual) : Render(actual, actual, NullableFlags.None);
             return flag == Annotated && !actual.IsValueType ? name + "?" : name;
         }
 
@@ -239,10 +391,12 @@ public static class CSharpTypeName
             levels.Insert(0, level);
         }
 
+        // Every name written here comes from metadata, so each is checked first: a name C# can't declare
+        // would otherwise be written into the generated file as it is.
         StringBuilder name = new StringBuilder("global::");
         if (!string.IsNullOrEmpty(levels[0].Namespace))
         {
-            name.Append(levels[0].Namespace).Append('.');
+            name.Append(RequireNamespace(levels[0].Namespace!, levels[0])).Append('.');
         }
 
         int named = 0;
@@ -253,9 +407,7 @@ public static class CSharpTypeName
                 name.Append('.');
             }
 
-            string simpleName = levels[i].Name;
-            int tick = simpleName.IndexOf('`');
-            name.Append(tick >= 0 ? simpleName.Substring(0, tick) : simpleName);
+            name.Append(RequireTypeName(levels[i]));
 
             int declaredSoFar = Math.Min(levels[i].IsGenericType ? levels[i].GetGenericArguments().Length : 0, renderedArguments.Length);
             if (declaredSoFar > named)
