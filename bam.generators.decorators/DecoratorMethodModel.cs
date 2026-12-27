@@ -132,7 +132,7 @@ namespace Bam.Generators.Decorators
             get
             {
                 string generics = Method.IsGenericMethodDefinition
-                    ? "<" + string.Join(", ", Method.GetGenericArguments().Select(argument => argument.Name)) + ">"
+                    ? "<" + string.Join(", ", Method.GetGenericArguments().Select(CSharpTypeName.GenericParameterName)) + ">"
                     : string.Empty;
                 string async = IsAsync ? "async " : string.Empty;
 

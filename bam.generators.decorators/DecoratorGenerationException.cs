@@ -6,11 +6,15 @@ namespace Bam.Generators.Decorators
     /// </summary>
     public class DecoratorGenerationException : Exception
     {
+        // The interface's name prefixes every message. Cut short past this length so a refusal never echoes
+        // huge input; long enough for any generic type C# would write.
+        private const int MessageTypeNameLength = 1024;
+
         /// <summary>Initializes a new instance for the specified service interface and reason.</summary>
         /// <param name="interfaceType">The service interface a decorator was requested for.</param>
         /// <param name="message">Why it could not be generated.</param>
         public DecoratorGenerationException(Type interfaceType, string message)
-            : base($"[{interfaceType.FullName}] {message}")
+            : base($"[{CSharpTypeName.Bounded(interfaceType.FullName, MessageTypeNameLength)}] {message}")
         {
             InterfaceType = interfaceType;
         }
@@ -20,7 +24,7 @@ namespace Bam.Generators.Decorators
         /// <param name="message">Why it could not be generated.</param>
         /// <param name="innerException">The underlying failure.</param>
         public DecoratorGenerationException(Type interfaceType, string message, Exception innerException)
-            : base($"[{interfaceType.FullName}] {message}", innerException)
+            : base($"[{CSharpTypeName.Bounded(interfaceType.FullName, MessageTypeNameLength)}] {message}", innerException)
         {
             InterfaceType = interfaceType;
         }

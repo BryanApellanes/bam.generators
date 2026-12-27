@@ -11,7 +11,9 @@ public class BamServiceClientModel
 {
     /// <summary>Builds the model for <paramref name="serviceType"/>, validating it for <paramref name="mode"/>.</summary>
     /// <exception cref="ServiceClientGenerationException">
-    /// Thrown when the type is not a <c>[WebService]</c>, when a remotable method's name is overloaded (the
+    /// Thrown when the type is not a <c>[WebService]</c>, when a name the client would be written with is not a
+    /// valid C# identifier (a namespace segment, type name, generic parameter name, method name or parameter
+    /// name: only IL can carry such a name), when a remotable method's name is overloaded (the
     /// <c>/invoke</c> host finds a method by name alone, so it refuses an overloaded one), or when Subclass mode
     /// is requested but some remotable method is not virtual.
     /// </exception>
@@ -30,6 +32,9 @@ public class BamServiceClientModel
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName && !m.IsGenericMethodDefinition && m.DeclaringType != typeof(object))
             .ToArray();
+
+        // Checked before anything else reads the names, so no later message echoes one.
+        RequireWrittenNames(serviceType, interfaceType, methods);
 
         string[] overloaded = OverloadedNames(serviceType, methods);
         if (overloaded.Length > 0)
@@ -107,6 +112,38 @@ public class BamServiceClientModel
         }
 
         return overloaded.ToArray();
+    }
+
+    // Every name the client writes comes from metadata. CSharpTypeName checks each namespace segment, type
+    // name and generic parameter name as it writes it; checking them all here, before anything is rendered,
+    // refuses the type with the same exception as every other refusal.
+    private void RequireWrittenNames(Type serviceType, Type? interfaceType, MethodInfo[] methods)
+    {
+        try
+        {
+            CSharpTypeName.Of(serviceType);
+            CSharpTypeName.RequireNamespace(Namespace);
+            CSharpTypeName.RequireIdentifier(ClientTypeName, "Client type name");
+            if (interfaceType != null)
+            {
+                CSharpTypeName.Of(interfaceType);
+            }
+
+            foreach (MethodInfo method in methods)
+            {
+                CSharpTypeName.RequireIdentifier(method.Name, "Method name");
+                CSharpTypeName.Of(method.ReturnType);
+                foreach (ParameterInfo parameter in method.GetParameters())
+                {
+                    CSharpTypeName.RequireIdentifier(parameter.Name, $"Parameter name of {method.Name}");
+                    CSharpTypeName.Of(parameter.ParameterType);
+                }
+            }
+        }
+        catch (InvalidGeneratedNameException ex)
+        {
+            throw new ServiceClientGenerationException(serviceType, ex.Message, ex);
+        }
     }
 
     private static string SignatureOf(MethodInfo method)
